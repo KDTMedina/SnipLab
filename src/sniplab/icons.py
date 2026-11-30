@@ -136,10 +136,62 @@ def tool_icon(name: str, size: int = 28) -> QIcon:
 
 
 def swatch_icon(color: QColor, size: int = 20) -> QIcon:
+    """Colour swatch. A fully transparent colour is drawn as an empty box with a slash."""
     pix, p = _canvas(size)
     p.setPen(QPen(_text_color(), 1))
-    p.setBrush(color)
-    p.drawRoundedRect(QRectF(2, 2, size - 4, size - 4), 3, 3)
+    rect = QRectF(2, 2, size - 4, size - 4)
+    if color.alpha() == 0:
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(rect, 3, 3)
+        p.setPen(QPen(QColor("#e53935"), 1.6))
+        p.drawLine(QPointF(4, size - 4), QPointF(size - 4, 4))
+    else:
+        p.setBrush(color)
+        p.drawRoundedRect(rect, 3, 3)
+    p.end()
+    return QIcon(pix)
+
+
+def shadow_icon(size: int = 20) -> QIcon:
+    """A person with a drop shadow behind them."""
+    pix, p = _canvas(size)
+    p.scale(size / 20.0, size / 20.0)
+    p.setPen(Qt.NoPen)
+
+    def person(dx: float, dy: float, brush):
+        p.setBrush(brush)
+        p.drawEllipse(QRectF(6.5 + dx, 2 + dy, 5, 5))                # head
+        p.drawRoundedRect(QRectF(4 + dx, 8.5 + dy, 10, 8.5), 4, 4)   # shoulders
+
+    person(2.5, 2.0, QColor(0, 0, 0, 110))      # the shadow
+    person(0, 0, _text_color())                 # the person
+    p.end()
+    return QIcon(pix)
+
+
+def fill_icon(color: QColor | None = None, size: int = 20) -> QIcon:
+    """Paint bucket. The bar underneath shows the current fill (slashed box = transparent)."""
+    pix, p = _canvas(size)
+    p.scale(size / 20.0, size / 20.0)
+    fg = _text_color()
+    p.setPen(QPen(fg, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    p.drawPolygon(QPolygonF([QPointF(3.5, 9), QPointF(9, 3.5), QPointF(14.5, 9), QPointF(9, 14.5)]))
+    p.drawLine(QPointF(3.5, 9), QPointF(14.5, 9))
+    p.drawLine(QPointF(9, 3.5), QPointF(7, 1.5))
+    p.setPen(Qt.NoPen)
+    p.setBrush(fg)
+    p.drawEllipse(QRectF(15.4, 10.5, 2.6, 3.6))                      # drip
+    bar = QRectF(2.5, 16.5, 15, 3)
+    if color is None or color.alpha() == 0:
+        p.setPen(QPen(fg, 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(bar)
+        p.setPen(QPen(QColor("#e53935"), 1.3))
+        p.drawLine(QPointF(3, 19.2), QPointF(17, 16.8))
+    else:
+        p.setBrush(color)
+        p.drawRect(bar)
     p.end()
     return QIcon(pix)
 

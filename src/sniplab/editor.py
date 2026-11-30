@@ -7,15 +7,17 @@ from PySide6.QtCore import QLineF, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QGuiApplication, QImage, QKeySequence,
                            QPainter, QPainterPath, QPen, QPixmap, QTransform, QUndoCommand,
                            QUndoStack)
-from PySide6.QtWidgets import (QColorDialog, QComboBox, QInputDialog, QFileDialog, QGraphicsEllipseItem, QGraphicsItem,
-                               QGraphicsLineItem,
-                               QGraphicsRectItem, QGraphicsScene, QGraphicsView, QLabel,
-                               QMainWindow, QMessageBox, QSpinBox, QToolBar)
+from PySide6.QtWidgets import (QColorDialog, QComboBox, QFileDialog, QGraphicsDropShadowEffect,
+                               QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem,
+                               QGraphicsRectItem, QGraphicsScene, QGraphicsView, QInputDialog,
+                               QLabel, QMainWindow, QMenu, QMessageBox, QSpinBox, QToolBar,
+                               QToolButton)
 
 from . import __version__
-from .icons import align_icon, glyph_icon, has_glyph_font, swatch_icon, tool_icon
+from .icons import (align_icon, fill_icon, glyph_icon, has_glyph_font, shadow_icon, swatch_icon,
+                    tool_icon)
 from .items import (MOVABLE, SELECTABLE, ArrowItem, BubbleItem, FocusItem, FreehandItem,
-                    PixelateItem, StepItem, TextItem)
+                    HighlightItem, PixelateItem, StepItem, TextItem)
 
 TOOLS = [
     ("select", "Select", "Select and move annotations (Delete removes)"),
@@ -76,8 +78,10 @@ class CropCommand(QUndoCommand):
 
 def get_color(item) -> QColor | None:
     """The user-facing colour of an annotation, or None if it has none (blur)."""
-    if isinstance(item, (PixelateItem, FocusItem)):
+    if isinstance(item, PixelateItem):
         return None
+    if isinstance(item, (HighlightItem, FocusItem)):
+        return QColor(item.stroke_color)
     if isinstance(item, FreehandItem):
         return QColor(item.pen().color())
     if isinstance(item, TextItem):
@@ -95,7 +99,10 @@ def get_color(item) -> QColor | None:
 
 def set_color(item, color: QColor):
     color = QColor(color)
-    if isinstance(item, (PixelateItem, FocusItem)):
+    if isinstance(item, PixelateItem):
+        return
+    if isinstance(item, (HighlightItem, FocusItem)):
+        item.set_stroke(color=color)
         return
     if isinstance(item, FreehandItem):
         pen = item.pen()
@@ -114,6 +121,79 @@ def set_color(item, color: QColor):
             pen.setColor(color)
             item.setPen(pen)
     item.update()
+
+
+def has_stroke(item) -> bool:
+    """Items with an outline whose thickness the user can change."""
+    if isinstance(item, (HighlightItem, FocusItem)):
+        return True                      # outline is optional here (0 = none)
+    return (isinstance(item, (QGraphicsRectItem, QGraphicsEllipseItem, QGraphicsLineItem, FreehandItem))
+            and not isinstance(item, (PixelateItem, StepItem))
+            and item.pen().style() != Qt.NoPen)
+
+
+def get_width(item) -> float | None:
+    if isinstance(item, (HighlightItem, FocusItem)):
+        return item.stroke_width
+    return item.pen().widthF() if has_stroke(item) else None
+
+
+def set_width(item, width: float):
+    if isinstance(item, (HighlightItem, FocusItem)):
+        item.set_stroke(width=max(0.0, float(width)))
+    elif has_stroke(item):
+        pen = item.pen()
+        pen.setWidthF(max(1.0, float(width)))
+        item.setPen(pen)
+
+
+def has_fill(item) -> bool:
+    """Shapes that can be filled (not the highlighter, which is all fill already)."""
+    if isinstance(item, BubbleItem):
+        return True
+    return (isinstance(item, (QGraphicsRectItem, QGraphicsEllipseItem))
+            and not isinstance(item, (PixelateItem, FocusItem, StepItem, HighlightItem))
+            and item.pen().style() != Qt.NoPen)
+
+
+def get_fill(item) -> QColor | None:
+    """Fill colour; alpha 0 means 'no fill'."""
+    if not has_fill(item):
+        return None
+    if item.brush().style() == Qt.NoBrush:
+        return QColor(0, 0, 0, 0)
+    return QColor(item.brush().color())
+
+
+def set_fill(item, color: QColor):
+    if not has_fill(item):
+        return
+    if color.alpha() == 0:
+        item.setBrush(Qt.NoBrush)
+    else:
+        item.setBrush(QColor(color))
+    item.update()
+
+
+def has_shadow(item) -> bool:
+    return not isinstance(item, (PixelateItem, FocusItem))
+
+
+def get_shadow(item) -> bool:
+    return item.graphicsEffect() is not None
+
+
+def set_shadow(item, on: bool):
+    if not has_shadow(item) or on == get_shadow(item):
+        return
+    if on:
+        fx = QGraphicsDropShadowEffect()
+        fx.setBlurRadius(12)
+        fx.setOffset(3, 3)
+        fx.setColor(QColor(0, 0, 0, 150))
+        item.setGraphicsEffect(fx)
+    else:
+        item.setGraphicsEffect(None)
 
 
 def get_state(item) -> dict:
@@ -136,6 +216,14 @@ def get_state(item) -> dict:
     if isinstance(item, TextItem):
         state["text"] = item.toPlainText()
         state["align"] = item.align
+    width = get_width(item)
+    if width is not None:
+        state["width"] = width
+    fill = get_fill(item)
+    if fill is not None:
+        state["fill"] = fill
+    if has_shadow(item):
+        state["shadow"] = get_shadow(item)
     return state
 
 
@@ -145,6 +233,12 @@ def set_state(item, state: dict):
     item.setZValue(state["z"])
     if "color" in state:
         set_color(item, state["color"])
+    if "width" in state:
+        set_width(item, state["width"])
+    if "fill" in state:
+        set_fill(item, state["fill"])
+    if "shadow" in state:
+        set_shadow(item, state["shadow"])
     if "line" in state:
         item.setLine(state["line"])
     if "rect" in state:
@@ -241,6 +335,9 @@ class Canvas(QGraphicsView):
         self.text_align = "left"
         self.highlight_mode = "highlight"   # highlight | area | gray
         self.blur_level = 8
+        self.highlight_width = 0       # outline thickness for highlights; 0 = none
+        self.fill = QColor(0, 0, 0, 0)     # transparent by default
+        self.shadow = False
         self.setMouseTracking(True)
         self.setViewportUpdateMode(QGraphicsView.FullViewportUpdate)
         self.set_tool("select")
@@ -514,13 +611,10 @@ class Canvas(QGraphicsView):
             item = BubbleItem(self.color)
         elif tool == "highlight":
             if self.highlight_mode == "highlight":
-                item = QGraphicsRectItem()
-                fill = QColor(self.color)
-                fill.setAlpha(110)
-                item.setBrush(fill)
-                item.setPen(Qt.NoPen)
+                item = HighlightItem(self.color)
             else:   # "area" (monochrome + blur outside) or "gray" (monochrome outside)
-                item = FocusItem(self.base, self.blur_level if self.highlight_mode == "area" else 0)
+                item = FocusItem(self.base, self.blur_level if self.highlight_mode == "area" else 0,
+                                 self.color)
         elif tool == "blur":
             item = PixelateItem(self.base)
         else:  # crop preview
@@ -529,7 +623,19 @@ class Canvas(QGraphicsView):
             item.setBrush(QColor(0, 0, 0, 60))
         if tool != "crop":
             item.setFlags(SELECTABLE if isinstance(item, FocusItem) else MOVABLE)
+            self._style_new(item)
         return item
+
+    def _style_new(self, item):
+        """Give a new object the current fill / shadow / stroke defaults."""
+        if isinstance(item, BubbleItem):
+            set_width(item, self.pen_width)
+        if isinstance(item, (HighlightItem, FocusItem)):
+            set_width(item, self.highlight_width)
+        if has_fill(item) and self.fill.alpha() > 0:
+            set_fill(item, self.fill)
+        if self.shadow:
+            set_shadow(item, True)
 
     def _apply_geometry(self, pos: QPointF):
         a, item = self._start, self._cur
@@ -615,7 +721,9 @@ class Canvas(QGraphicsView):
             if isinstance(self.itemAt(view_pos), TextItem):
                 return super().mousePressEvent(e)
             item = TextItem(self.color)
+            self._style_new(item)
             item.set_align(self.text_align)
+            self._style_new(item)
             item.edited.connect(self._text_edited)
             item.setPos(pos)
             self.scene().addItem(item)
@@ -623,7 +731,9 @@ class Canvas(QGraphicsView):
             return
         if self.tool == "step":
             item = StepItem(self.next_step_number(), self.color)
+            self._style_new(item)
             item.setFlags(MOVABLE)
+            self._style_new(item)
             item.setPos(pos)
             self.undo_stack.push(AddCommand(self.scene(), item, "Add step"))
             return
@@ -732,9 +842,21 @@ class Canvas(QGraphicsView):
             self.undo_stack.endMacro()
         return len(changes)
 
+    def _apply(self, pred, label: str, fn, merge: bool = False) -> int:
+        """Apply fn to the selected items (and a text box being typed in) as one undo step."""
+        items = [it for it in self.scene().selectedItems() if pred(it)]
+        editing = self.editing_text_item()
+        if editing is not None and editing not in items and pred(editing):
+            items.append(editing)
+        fresh = [it for it in items if getattr(it, "is_new", False)]   # not on the undo stack yet
+        for it in fresh:
+            fn(it)
+        rest = [it for it in items if it not in fresh]
+        return len(fresh) + self._modify(rest, label, fn, merge)
+
     def apply_color(self, color: QColor) -> int:
-        items = [it for it in self.scene().selectedItems() if get_color(it) is not None]
-        return self._modify(items, "Change colour", lambda it: set_color(it, color))
+        return self._apply(lambda it: get_color(it) is not None, "Change colour",
+                           lambda it: set_color(it, color))
 
     def apply_align(self, name: str) -> int:
         targets = [it for it in self.scene().selectedItems() if isinstance(it, TextItem)]
@@ -746,6 +868,17 @@ class Canvas(QGraphicsView):
             t.set_align(name)
         rest = [t for t in targets if not t.is_new]
         return len(fresh) + self._modify(rest, "Text alignment", lambda t: t.set_align(name))
+
+    def apply_width(self, width: int) -> int:
+        items = [it for it in self.scene().selectedItems() if has_stroke(it)]
+        return self._modify(items, "Stroke width", lambda it: set_width(it, width), merge=True)
+
+    def apply_fill(self, color: QColor) -> int:
+        items = [it for it in self.scene().selectedItems() if has_fill(it)]
+        return self._modify(items, "Fill", lambda it: set_fill(it, color))
+
+    def apply_shadow(self, on: bool) -> int:
+        return self._apply(has_shadow, "Drop shadow", lambda it: set_shadow(it, on))
 
     def apply_blur(self, level: int) -> int:
         items = [it for it in self.scene().selectedItems() if isinstance(it, FocusItem) and it.blur > 0]
@@ -840,8 +973,15 @@ class EditorWindow(QMainWindow):
         self._action("select_all", "Select &All Objects", self._select_all, "Ctrl+Shift+A",
                      glyph_icon("select_all"))
         # Object
-        self._action("colour", "Change &Colour...", self._pick_color,
+        self._action("colour", "&Stroke Colour...", self._pick_color,
                      icon=swatch_icon(c.color), tip="Colour of the selected objects and new objects")
+        self._action("fill", "Fill &Colour...", self._pick_fill, icon=fill_icon(QColor("#ffeb3b")),
+                     tip="Fill colour of the selected shapes and new shapes")
+        self._action("nofill", "&No Fill (Transparent)", self._clear_fill, icon=fill_icon(None),
+                     tip="No fill (transparent)")
+        self._action("shadow", "Drop S&hadow", self._toggle_shadow, icon=shadow_icon(),
+                     tip="Toggle drop shadow on the selected objects and new objects")
+        self.act["shadow"].setCheckable(True)
         self._action("front", "Bring to &Front", lambda: self._reorder(True))
         self._action("back", "Send to &Back", lambda: self._reorder(False))
         # Image
@@ -891,7 +1031,8 @@ class EditorWindow(QMainWindow):
         for name, _label, _tip in TOOLS:
             obj_menu.addAction(self.tool_actions[name])
         obj_menu.addSeparator()
-        obj_menu.addAction(a["colour"])
+        obj_menu.addActions([a["colour"], a["fill"], a["nofill"], a["shadow"]])
+        obj_menu.addSeparator()
         obj_menu.addActions([a["front"], a["back"]])
         obj_menu.addSeparator()
         obj_menu.addAction(a["delete"])
@@ -914,22 +1055,12 @@ class EditorWindow(QMainWindow):
         tb.addSeparator()
         tb.addActions([a["undo"], a["redo"]])
         tb.addSeparator()
-        tb.addAction(a["colour"])
-        tb.addWidget(QLabel("  Width "))
-        spin = QSpinBox()
-        spin.setRange(1, 40)
-        spin.setValue(self.canvas.pen_width)
-        spin.setToolTip("Line width for new objects")
-        spin.valueChanged.connect(lambda v: setattr(self.canvas, "pen_width", v))
-        tb.addWidget(spin)
-        tb.addSeparator()
         tb.addActions([a["zoom_out"], a["zoom_in"], a["fit"], a["actual"]])
         # "Fit" and "100%" have no icon, so always show them as text
-        for key in ("fit", "actual", "colour"):
+        for key in ("fit", "actual"):
             btn = tb.widgetForAction(a[key])
             if btn is not None:
-                btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if key == "colour"
-                                       else Qt.ToolButtonTextOnly)
+                btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
 
     def _build_options_toolbar(self):
         """Second row: options for the active tool (text alignment, highlight mode, blur)."""
@@ -939,9 +1070,32 @@ class EditorWindow(QMainWindow):
         tb.setIconSize(QSize(18, 18))
         tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.addToolBar(Qt.TopToolBarArea, tb)
-        self._opt = {"text": [], "mode": [], "blur": []}
+        self._opt = {"fill": [], "text": [], "mode": [], "blur": []}
 
-        self._opt_hint = tb.addWidget(QLabel("  No extra options for this tool"))
+        # Style group - always visible, works on the selected objects and sets defaults for new ones
+        a = self.act
+        tb.addWidget(QLabel("  Stroke "))
+        tb.addAction(a["colour"])
+        self.width_spin = QSpinBox()
+        self.width_spin.setRange(1, 40)
+        self.width_spin.setValue(self.canvas.pen_width)
+        self.width_spin.setToolTip("Stroke thickness (for Highlight: None = no outline)")
+        self.width_spin.valueChanged.connect(self._set_width)
+        tb.addWidget(self.width_spin)
+        tb.addSeparator()
+        self._opt["fill"].append(tb.addWidget(QLabel(" Fill ")))
+        self.fill_btn = QToolButton()
+        self.fill_btn.setPopupMode(QToolButton.InstantPopup)
+        self.fill_btn.setIcon(fill_icon(self.canvas.fill))
+        self.fill_btn.setIconSize(QSize(20, 20))
+        self.fill_btn.setToolTip("Fill: pick a fill colour or Transparent (shapes and speech bubbles)")
+        fill_menu = QMenu(self.fill_btn)
+        fill_menu.addActions([a["fill"], a["nofill"]])
+        self.fill_btn.setMenu(fill_menu)
+        self._opt["fill"].append(tb.addWidget(self.fill_btn))
+        tb.addSeparator()
+        tb.addAction(a["shadow"])
+        tb.addSeparator()
 
         self._opt["text"].append(tb.addWidget(QLabel("  Text alignment ")))
         group = QActionGroup(self)
@@ -981,6 +1135,7 @@ class EditorWindow(QMainWindow):
         c.scene().selectionChanged.connect(self._refresh_options)
         c.scene().focusItemChanged.connect(self._refresh_options)
         c.scene().focusItemChanged.connect(self._refresh_undo_actions)
+        c.undo_stack.indexChanged.connect(self._refresh_style)
         for sig in (c.undo_stack.canUndoChanged, c.undo_stack.canRedoChanged,
                     c.undo_stack.undoTextChanged, c.undo_stack.redoTextChanged):
             sig.connect(self._refresh_undo_actions)
@@ -1011,16 +1166,69 @@ class EditorWindow(QMainWindow):
         show_text = c.tool == "text" or text_item is not None
         show_mode = c.tool == "highlight"
         show_blur = (show_mode and c.highlight_mode == "area") or focus_item is not None
-        for key, visible in (("text", show_text), ("mode", show_mode), ("blur", show_blur)):
+        show_fill = c.tool in ("rect", "ellipse", "bubble") or \
+            (c.tool == "select" and any(has_fill(it) for it in sel))
+        for key, visible in (("fill", show_fill), ("text", show_text), ("mode", show_mode),
+                             ("blur", show_blur)):
             for act in self._opt[key]:
                 act.setVisible(visible)
-        self._opt_hint.setVisible(not (show_text or show_mode or show_blur))
+        self._refresh_style()
         if show_text:
             self.align_actions[text_item.align if text_item else c.text_align].setChecked(True)
         if show_blur:
             self.blur_spin.blockSignals(True)
             self.blur_spin.setValue(focus_item.blur if focus_item else c.blur_level)
             self.blur_spin.blockSignals(False)
+
+    def _refresh_style(self, *_):
+        """Show the selected object's stroke / fill / shadow (or the defaults for new objects)."""
+        c = self.canvas
+        sel = c.scene().selectedItems()
+        one = sel[0] if len(sel) == 1 else None
+
+        def pick(getter, default):
+            value = getter(one) if one is not None else None
+            return default if value is None else value
+
+        stroke = pick(get_color, c.color)
+        highlight_ctx = c.tool == "highlight" or isinstance(one, (HighlightItem, FocusItem))
+        width = pick(get_width, c.highlight_width if c.tool == "highlight" else c.pen_width)
+        fill = pick(get_fill, c.fill)
+        shadow = pick(get_shadow, c.shadow) if one is None or has_shadow(one) else c.shadow
+        self.act["colour"].setIcon(swatch_icon(stroke))
+        self.fill_btn.setIcon(fill_icon(fill))
+        self.width_spin.blockSignals(True)
+        self.width_spin.setMinimum(0 if highlight_ctx else 1)       # 0 only makes sense for highlights
+        self.width_spin.setSpecialValueText("None" if highlight_ctx else "")
+        self.width_spin.setValue(int(round(width)))
+        self.width_spin.blockSignals(False)
+        self.act["shadow"].setChecked(bool(shadow))
+
+    def _pick_fill(self):
+        start = self.canvas.fill if self.canvas.fill.alpha() else QColor("#ffeb3b")
+        c = QColorDialog.getColor(start, self, "Fill colour", QColorDialog.ShowAlphaChannel)
+        if c.isValid():
+            self.canvas.fill = c
+            self.canvas.apply_fill(c)
+            self._refresh_style()
+
+    def _clear_fill(self):
+        none = QColor(0, 0, 0, 0)
+        self.canvas.fill = none
+        self.canvas.apply_fill(none)
+        self._refresh_style()
+
+    def _set_width(self, value: int):
+        if self.canvas.tool == "highlight":
+            self.canvas.highlight_width = value        # highlights keep their own default
+        else:
+            self.canvas.pen_width = max(1, value)
+        self.canvas.apply_width(value)
+
+    def _toggle_shadow(self):
+        on = self.act["shadow"].isChecked()
+        self.canvas.shadow = on
+        self.canvas.apply_shadow(on)
 
     def _set_align(self, key: str):
         self.canvas.text_align = key
@@ -1096,7 +1304,6 @@ class EditorWindow(QMainWindow):
         c = QColorDialog.getColor(self.canvas.color, self, "Annotation colour")
         if c.isValid():
             self.canvas.color = c            # also the colour for new annotations
-            self.act["colour"].setIcon(swatch_icon(c))
             n = self.canvas.apply_color(c)   # and recolour whatever is selected
             if n:
                 self.statusBar().showMessage(f"Changed colour of {n} object(s)", 3000)

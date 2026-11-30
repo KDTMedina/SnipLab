@@ -127,17 +127,57 @@ class TextItem(QGraphicsTextItem):
             self.edited.emit(self, self._text_before, after)
 
 
+class HighlightItem(QGraphicsRectItem):
+    """Marker-style highlight: a translucent fill in the stroke colour, with an
+    optional outline (stroke_width 0 = no outline, the classic look)."""
+    ALPHA = 110
+
+    def __init__(self, color: QColor):
+        super().__init__()
+        self.stroke_color = QColor(color)
+        self.stroke_width = 0.0
+        self._sync()
+
+    def set_stroke(self, color: QColor | None = None, width: float | None = None):
+        if color is not None:
+            self.stroke_color = QColor(color)
+        if width is not None:
+            self.stroke_width = float(width)
+        self._sync()
+
+    def _sync(self):
+        fill = QColor(self.stroke_color)
+        fill.setAlpha(self.ALPHA)
+        self.setBrush(fill)
+        if self.stroke_width > 0:
+            pen = QPen(self.stroke_color, self.stroke_width)
+            pen.setJoinStyle(Qt.MiterJoin)
+            self.setPen(pen)
+        else:
+            self.setPen(Qt.NoPen)
+        self.update()
+
+
 class FocusItem(QGraphicsRectItem):
     """Highlight Area / Grayscale: everything OUTSIDE the rectangle is shown
     in monochrome (and optionally blurred); the rectangle stays untouched."""
 
-    def __init__(self, source: QImage, blur: int = 0):
+    def __init__(self, source: QImage, blur: int = 0, color: QColor | None = None):
         super().__init__()
         self.source = source
         self.blur = blur
         self._cache: QImage | None = None
-        self.setPen(Qt.NoPen)
+        self.stroke_color = QColor(color) if color is not None else QColor("white")
+        self.stroke_width = 0.0         # 0 = no outline
+        self.setPen(Qt.NoPen)           # the outline is painted by paint() itself
         self.setZValue(-500)            # above the screenshot, below other annotations
+
+    def set_stroke(self, color: QColor | None = None, width: float | None = None):
+        if color is not None:
+            self.stroke_color = QColor(color)
+        if width is not None:
+            self.stroke_width = float(width)
+        self.update()
 
     def set_blur(self, level: int):
         if level != self.blur:
@@ -177,9 +217,12 @@ class FocusItem(QGraphicsRectItem):
         painter.setClipPath(outside.subtracted(hole))
         painter.drawImage(full.topLeft(), self._processed())
         painter.restore()
-        painter.setPen(QPen(QColor(255, 255, 255, 200), 1))
         painter.setBrush(Qt.NoBrush)
-        painter.drawRect(self.rect())
+        if self.stroke_width > 0:
+            pen = QPen(self.stroke_color, self.stroke_width)
+            pen.setJoinStyle(Qt.MiterJoin)
+            painter.setPen(pen)
+            painter.drawRect(self.rect())
         if self.isSelected():
             painter.setPen(QPen(QColor("#4fc3f7"), 1, Qt.DashLine))
             painter.drawRect(self.rect())
