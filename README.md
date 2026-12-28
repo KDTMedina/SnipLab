@@ -61,7 +61,7 @@ The result is `dist\SnipLab.exe`.
 python -m unittest discover -s tests -v
 ```
 
-See [GUIDE.md](GUIDE.md) for the full step-by-step build walkthrough.
+<!-- See [GUIDE.md](GUIDE.md) for the full step-by-step build walkthrough. -->
 
 ## Known limitations
 
