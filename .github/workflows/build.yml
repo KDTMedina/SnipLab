@@ -28,7 +28,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
       - name: Build exe
-        run: pyinstaller --noconfirm --windowed --onefile --name SnipLab --paths src run_sniplab.py
+        run: pyinstaller --noconfirm --windowed --onefile --name SnipLab --paths src run_sniplab.py --version-file version_info.txt
       - uses: actions/upload-artifact@v4
         with:
           name: SnipLab-windows

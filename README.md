@@ -1,8 +1,10 @@
 # SnipLab
 
-<img width="720" alt="SnipLab editor" src="https://github.com/user-attachments/assets/53193331-764d-4c14-9e54-b3e59dd96c4e" />
+<img width="720" alt="SnipLab editor" src="assets/images/readme_sample_ss.png" />
 
 A screen capture and annotation tool for Windows, built with Python and PySide6 (Qt).
+
+Created by **KD Medina**
 
 ## Features
 
