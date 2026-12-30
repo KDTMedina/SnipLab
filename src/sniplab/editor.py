@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QColorDialog, QComboBox, QFileDialog, QGraphicsDr
                                QLabel, QMainWindow, QMenu, QMessageBox, QSpinBox, QToolBar,
                                QToolButton)
 
-from . import __version__
+from . import COPYRIGHT, __author__, __version__
 from .icons import (align_icon, fill_icon, glyph_icon, has_glyph_font, shadow_icon, swatch_icon,
                     tool_icon)
 from .items import (MOVABLE, SELECTABLE, ArrowItem, BubbleItem, FocusItem, FreehandItem,
@@ -1264,6 +1264,10 @@ class EditorWindow(QMainWindow):
 
     def _build_status_bar(self):
         sb = self.statusBar()
+        
+        credit = QLabel(f"by {__author__}")
+        credit.setStyleSheet("color: #808080;")
+
         self.lbl_tool = QLabel()
         self.lbl_size = QLabel()
         self.lbl_cursor = QLabel("")
@@ -1272,6 +1276,7 @@ class EditorWindow(QMainWindow):
                            (self.lbl_size, 110), (self.lbl_zoom, 60)):
             lbl.setMinimumWidth(width)
             sb.addPermanentWidget(lbl)
+            sb.addPermanentWidget(credit)
         sb.showMessage("Ready")
         self._set_tool_label("select")
         self._update_size_label(self.canvas.sceneRect())
@@ -1329,8 +1334,7 @@ class EditorWindow(QMainWindow):
             "Ctrl+Shift+W\tActive window"))
 
     def _show_about(self):
-        QMessageBox.about(self, "About SnipLab",
-                          f"<b>SnipLab {__version__}</b><br>Screen capture and annotation.")
+        QMessageBox.about(self, "About SnipLab", f"<b>SnipLab {__version__}</b><br>Screen capture and annotation.<br><br>Made by {__author__}<br>{COPYRIGHT}")
 
     # --- file actions ----------------------------------------------------------
     def copy_image(self):

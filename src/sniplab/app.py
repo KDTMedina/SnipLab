@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, Q
                                QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import __version__, library
+from . import COPYRIGHT, __author__, __version__
+from PySide6.QtWidgets import QMessageBox
 from .capture import grab_active_window, grab_screen, screen_at_cursor
 from .editor import EditorWindow
 from .hotkeys import DEFAULT_KEYS, HotkeyManager
@@ -37,7 +39,7 @@ def make_icon() -> QIcon:
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"SnipLab {__version__}")
+        self.setWindowTitle(f"SnipLab {__version__} - {__author__}")
         self.setWindowIcon(make_icon())
         self.resize(820, 560)
         self.settings = QSettings("SnipLab", "SnipLab")
@@ -83,8 +85,11 @@ class MainWindow(QMainWindow):
         header.addWidget(self.folder_label, 1)
         change = QPushButton("Change folder...")
         change.clicked.connect(self.choose_folder)
+        footer = QLabel(f"SnipLab {__version__} · by {__author__}")
+        footer.setStyleSheet("color: gray;")
         header.addWidget(change)
         layout.addLayout(header)
+        layout.addWidget(footer, alignment=Qt.AlignRight)
 
         self.list = QListWidget()
         self.list.setViewMode(QListWidget.IconMode)
@@ -104,24 +109,37 @@ class MainWindow(QMainWindow):
         self.tray = None
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
+        
         self.tray = QSystemTrayIcon(make_icon(), self)
+        self.tray.setToolTip(f"SnipLab by {__author__}")
+        
         menu = QMenu()
-        for text, mode in [("Capture region", "region"), ("Capture full screen", "fullscreen"),
+
+        for text, mode in [("Capture region", "region"), 
+                           ("Capture full screen", "fullscreen"),
                            ("Capture window", "window")]:
             act = QAction(text, self)
             act.triggered.connect(lambda _=False, m=mode: self.start_capture(m))
             menu.addAction(act)
+
         menu.addSeparator()
+        
         show = QAction("Open SnipLab", self)
         show.triggered.connect(self.show_window)
         menu.addAction(show)
+
+        about = QAction("About", self)
+        about.triggered.connect(self._show_about)
+        menu.addAction(about)
+        
         quit_act = QAction("Quit", self)
         quit_act.triggered.connect(self.quit_app)
         menu.addAction(quit_act)
+        
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(
             lambda reason: self.show_window() if reason == QSystemTrayIcon.Trigger else None)
-        self.tray.setToolTip("SnipLab")
+        self.tray.setToolTip(f"SnipLab by {__author__}")    
         self.tray.show()
 
     def _start_hotkeys(self):
@@ -131,6 +149,16 @@ class MainWindow(QMainWindow):
         self.hotkeys.window.connect(lambda: self.start_capture("window"))
         if not self.hotkeys.start():
             self.statusBar().showMessage("Global hotkeys unavailable (pynput not installed?)")
+
+    def _show_about(self):
+        QMessageBox.about(
+            self,
+            "About SnipLab",
+            f"<b>SnipLab {__version__}</b><br>"
+            "Screen capture and annotation.<br><br>"
+            f"Made by {__author__}<br>"
+            f"{COPYRIGHT}"
+    )
 
     def show_window(self):
         self.show()
@@ -226,10 +254,13 @@ class MainWindow(QMainWindow):
 
 def main() -> int:
     app = QApplication(sys.argv)
+    app.setOrganizationName(__author__)
     app.setApplicationName("SnipLab")
     app.setQuitOnLastWindowClosed(False)
+
     win = MainWindow()
     win.show()
+
     return app.exec()
 
 
